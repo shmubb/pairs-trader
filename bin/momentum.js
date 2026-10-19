@@ -5,6 +5,7 @@
 //   node bin/momentum.js                          # paper trading loop (checks every 5-minute close)
 //   node bin/momentum.js --mode live --testnet    # real orders on Hyperliquid testnet
 //   node bin/momentum.js --mode live --i-understand
+//   node bin/momentum.js --prop hypernova-standard --start-balance 10000 --risk 0.0015   # prop-challenge mode (docs/PROP_CHALLENGES.md)
 //
 // --signal binance uses Binance 5-minute candles + OI history (the research data; not
 // available from the US). The default, hyperliquid, records Hyperliquid OI itself, so the
@@ -22,6 +23,8 @@ const args = parseArgs(process.argv.slice(2), {});
 const path = args.config || (existsSync("config/momentum.json") ? "config/momentum.json" : "config/momentum.example.json");
 const cfg = JSON.parse(await readFile(path, "utf8"));
 if (args.signal) cfg.signalSource = args.signal;
+// Prop-challenge mode: --prop hypernova-standard [--start-balance 10000] [--risk 0.0015] [--sizing half]
+if (args.prop) cfg.prop = { ...(cfg.prop || {}), challenge: args.prop, ...(args["start-balance"] ? { startBalance: +args["start-balance"] } : {}), ...(args.risk ? { riskPerTrade: +args.risk } : {}), ...(args.sizing ? { sizing: args.sizing } : {}) };
 const mode = args.mode || cfg.mode || "paper";
 const testnet = args.testnet ?? cfg.testnet ?? false;
 

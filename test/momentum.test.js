@@ -144,3 +144,31 @@ test("momentum engine: kill switch flattens open trades", async () => {
   assert.ok(eng.state.halted);
   assert.equal(Object.values(await eng.broker.positions()).filter((p) => p.szi).length, 0);
 });
+
+test("momentum engine, prop mode: challenge sizing, stops, and halts once the target is reached", async () => {
+  const end = Math.floor(Date.UTC(2026, 5, 1) / BAR) * BAR;
+  const pumpEnd = end - 26 * H;
+  const w = world(end, pumpEnd);
+  let now = pumpEnd - 13 * H + 30_000;
+  const clock = () => now;
+  const dir = await mkdtemp(join(tmpdir(), "mom-"));
+  const logs = [];
+  const mk = (prop) => new MomentumEngine({ cfg: { strategy: { minAdv: 1e6 }, prop }, assets: w.coins.map((c) => ({ id: c, hl: c, binance: c + "USDT" })), mode: "paper", equity: 10_000, stateDir: dir + Math.random(), info: fakeHL(w, clock), log: (m) => logs.push(m), now: clock });
+  const eng = mk({ challenge: "hypernova-standard", riskPerTrade: 0.0015, sizing: "half" });
+  await eng.start();
+  while (now < pumpEnd + H && !eng.state.trades.length) { await eng.tick(); now += BAR; }
+  assert.equal(eng.state.trades.length, 1, logs.join("\n"));
+  const t = eng.state.trades[0];
+  assert.ok(t.stop > 0 && t.stop < t.entryPx, "long trade carries a stop below entry");
+  // Stop budget: loss if the stop fills ≤ 0.5 × 4% daily limit × equity.
+  assert.ok(t.sz * (t.entryPx - t.stop) <= 0.5 * 0.04 * 10_000 + 1e-6);
+  assert.ok(logs.some((l) => l.startsWith("prop mode: Hypernova Standard")));
+
+  // A challenge that started at a lower balance is already past its +10% target → flatten and stop.
+  const done = mk({ challenge: "hypernova-standard", startBalance: 9_000 });
+  await done.start();
+  await done.tick();
+  assert.equal(done.state.prop.passed, true);
+  assert.equal(done.state.halted, true);
+  assert.ok(logs.some((l) => /CHALLENGE PASSED/.test(l)));
+});

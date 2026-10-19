@@ -17,6 +17,7 @@ import { mkdir, readFile, writeFile, appendFile, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { buildMatrix } from "../core/matrix.js";
 import { OIM_DEFAULTS, barStats, oimTrigger, oimNotional } from "../core/oi-momentum.js";
+import { CHALLENGES, propFloor, propSizing } from "../core/prop-rules.js";
 import { HyperliquidInfo, MAINNET, TESTNET } from "../data/hyperliquid.js";
 import { BinanceFutures } from "../data/binance-live.js";
 import { PaperBroker } from "./paper-broker.js";
@@ -104,7 +105,17 @@ export class MomentumEngine {
     this.now = now;
     this.resetHalt = resetHalt;
     this.log = log || ((msg) => { const line = `${new Date(this.now()).toISOString()} ${msg}`; console.log(line); appendFile(join(this.stateDir, "momentum.log"), line + "\n").catch(() => {}); });
-    this.state = { trades: [], lastBar: null, barSeen: null, peak: null, halted: false, pausedDay: null, dayKey: null, dayStartEq: null, lastFundingHour: null, paper: null, oiHist: {} };
+    this.state = { trades: [], lastBar: null, barSeen: null, peak: null, halted: false, pausedDay: null, dayKey: null, dayStartEq: null, lastFundingHour: null, paper: null, oiHist: {}, prop: null };
+    // Prop-challenge mode (docs/PROP_CHALLENGES.md): sizing and limits follow the challenge's rules.
+    if (cfg.prop) {
+      const rule = CHALLENGES[cfg.prop.challenge];
+      if (!rule) throw new Error(`unknown challenge ${cfg.prop.challenge}; one of ${Object.keys(CHALLENGES).join(", ")}`);
+      this.prop = { sizing: "half", stopSig: 1.5, stopBudget: 0.5, ...cfg.prop, rule };
+      this.cfg.strategy.maxGross = cfg.prop.maxGross ?? 1.5;
+      if (cfg.prop.riskPerTrade) this.cfg.strategy.riskPerTrade = cfg.prop.riskPerTrade;
+      this.cfg.dailyLossLimit = rule.dailyLoss * 0.9; // pause before the firm's limit
+      this.cfg.maxDrawdown = 1;                       // the challenge floor replaces the generic halt
+    }
   }
 
   async start() {
@@ -124,6 +135,14 @@ export class MomentumEngine {
       : new HyperliquidBroker({ info: this.info, account: this.env.HL_ACCOUNT, agentKey: this.env.HL_AGENT_KEY, testnet: this.testnet, slippage: x.slippage, maxSlippage: x.maxSlippage, leverage: x.leverage, log: this.log });
     await this.broker.init(this.markets);
     this.refreshMids();
+    if (this.prop && !this.state.prop) {
+      const eq = await this.broker.equity();
+      this.state.prop = { start: this.prop.startBalance ?? eq, hwm: this.prop.startBalance ?? eq, phase: 0, passed: false };
+    }
+    if (this.prop) {
+      const sp = this.state.prop, r = this.prop.rule;
+      this.log(`prop mode: ${r.firm} ${r.name} — start $${sp.start.toFixed(2)}, target $${(sp.start * (1 + r.phases[sp.phase])).toFixed(2)}, floor $${propFloor(r, sp.start, sp.hwm).toFixed(2)}, daily limit ${(r.dailyLoss * 100).toFixed(0)}%, risk ${(this.cfg.strategy.riskPerTrade * 100).toFixed(2)}% per trade, sizing ${this.prop.sizing}`);
+    }
     this.log(`OI-momentum engine (${this.mode}${this.testnet ? ", testnet" : ""}, signals from ${this.cfg.signalSource}): ${this.assets.length} coins, equity $${(await this.broker.equity()).toFixed(2)}, ${this.state.trades.length} open trades`);
   }
 
@@ -185,13 +204,27 @@ export class MomentumEngine {
         continue;
       }
       let usd = oimNotional(m, a, k, equity, p);
+      let stop = null;
+      if (this.prop) {
+        const sp = this.state.prop, r = this.prop.rule, floor = propFloor(r, sp.start, sp.hwm);
+        usd *= propSizing(this.prop.sizing, { equity, floor, start: sp.start, rule: r });
+        // Exchange-style stop stopSig σ (over the hold) away; all stops filling at once must lose
+        // less than stopBudget × the daily limit.
+        const sigHold = m.sig[a][k] * Math.sqrt(Math.round(p.holdH * 12));
+        const stopDist = 1 - Math.exp(-this.prop.stopSig * sigHold);
+        stop = this.mids[coin] * (tr.dir > 0 ? 1 - stopDist : 1 + stopDist);
+        let atRisk = 0;
+        for (const t of this.state.trades) if (t.stop) atRisk += t.sz * Math.abs((this.mids[t.coin] || t.entryPx) - t.stop);
+        const budget = this.prop.stopBudget * r.dailyLoss * equity - atRisk;
+        usd = Math.min(usd, Math.max(0, budget / stopDist));
+      }
       usd = Math.min(usd, Math.max(0, p.maxGross * equity - gross));
       if (usd < this.cfg.minOrderUsd) { this.log(`${a}: triggered but no room under the ${p.maxGross}× gross cap`); continue; }
       this.log(`${a}: ${tr.dir > 0 ? "LONG" : "SHORT"} trigger — ${tr.L}h move ${tr.z.toFixed(1)}σ with OI +${(tr.dOi * 100).toFixed(1)}%; $${usd.toFixed(0)} for ${p.holdH}h${dryRun ? " (dry run)" : ""}`);
       if (dryRun) continue;
       const [r] = await this.broker.executeLegs([{ coin, usd: tr.dir * usd }]).catch((e) => [{ ok: false, error: e.message }]);
       if (!r?.ok || !r.filledSz) { this.log(`${a}: entry failed: ${r?.error || "no fill"}`); continue; }
-      const t = { id: `${coin}-${m.t[k]}`, coin, asset: a, dir: tr.dir, sz: Math.abs(r.filledSz), entryPx: r.avgPx, tIn: now, until: now + p.holdH * H, trigger: { L: tr.L, z: tr.z, dOi: tr.dOi } };
+      const t = { id: `${coin}-${m.t[k]}`, coin, asset: a, dir: tr.dir, sz: Math.abs(r.filledSz), entryPx: r.avgPx, tIn: now, until: now + p.holdH * H, stop, trigger: { L: tr.L, z: tr.z, dOi: tr.dOi } };
       this.state.trades.push(t);
       gross += Math.abs(r.filledSz) * (r.avgPx || this.mids[coin]);
       await this.journal({ type: "open", ...t });
@@ -229,6 +262,21 @@ export class MomentumEngine {
 
     const equity = await this.broker.equity();
     this.state.peak = Math.max(this.state.peak ?? equity, equity);
+    if (this.prop && !this.state.halted) {
+      const sp = this.state.prop, r = this.prop.rule;
+      sp.hwm = Math.max(sp.hwm, equity);
+      // Stops, checked on every poll.
+      for (const t of [...this.state.trades]) {
+        const px = this.mids[t.coin];
+        if (t.stop && px && (t.dir > 0 ? px <= t.stop : px >= t.stop)) await this.close(t, "stop");
+      }
+      const target = sp.start * (1 + r.phases[sp.phase]);
+      if (equity >= target * 1.001) {
+        await this.flatten(`target reached ($${equity.toFixed(2)} ≥ $${target.toFixed(2)})`);
+        if (sp.phase + 1 < r.phases.length) { sp.phase++; sp.start = await this.broker.equity(); sp.hwm = sp.start; this.log(`phase ${sp.phase + 1} starts`); }
+        else { sp.passed = true; this.state.halted = true; this.log(`🎉 CHALLENGE PASSED — trading stopped. Request the funded account.`); }
+      }
+    }
     const day = Math.floor(now / DAY);
     if (this.state.dayKey !== day) { this.state.dayKey = day; this.state.dayStartEq = equity; }
     if (await exists(join(this.stateDir, "KILL"))) {

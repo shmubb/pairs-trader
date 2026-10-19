@@ -4,6 +4,7 @@ Crypto perp trading for Hyperliquid: research toolkits, backtesters, a live
 dashboard and paper/live execution engines that run the **same** signal and risk
 code as the backtests. Three strategies live here:
 
+- **prop-challenge passing:** a manual daily bracket plan and a patient bot mode, tested on Hypernova and Propr rules;
 - **OI-backed momentum:** short-term, trades held for hours;
 - **carry + trend book:** daily rebalance, trades held for weeks;
 - **statistical-arbitrage pairs:** the original project, now rebuilt;
@@ -29,6 +30,7 @@ here loses the whole account (see [`docs/RESEARCH.md`](docs/RESEARCH.md)).
 | Portfolio book | `src/core/xs-strategies.js`, `src/exec/portfolio-engine.js`, `bin/portfolio.js` | Carry + trend across ~20 perps: daily target book, paper/live Hyperliquid execution, drawdown halt, kill switch |
 | Strategy research | `src/research/portfolio.js`, `bin/strategies.js`, `bin/robust.js` | Multi-asset backtester (next-open fills, costs, real funding); trend, breakout, cross-sectional momentum/reversal, carry and funding-contrarian families; IS/OOS and robustness grids |
 | Short-term momentum | `src/core/oi-momentum.js`, `src/exec/momentum-engine.js`, `bin/momentum.js`, `bin/oi-momentum.js`, `bin/short-term.js` | OI-backed breakout longs checked every 5 minutes; Hyperliquid or Binance signal feed; paper/live; intraday research harness on 1h/5m bars |
+| Prop challenges | `src/core/prop-rules.js`, `src/core/prop-bracket.js`, `src/research/challenge.js`, `bin/prop-plan.js`, `bin/prop-challenge.js` | Challenge rules (Hypernova, Propr), a simulator that replays them on 5-minute data with worst-case intrabar breaches, the manual bracket planner, bot prop mode |
 
 ## Quick start
 
@@ -37,13 +39,27 @@ here loses the whole account (see [`docs/RESEARCH.md`](docs/RESEARCH.md)).
 node bin/fetch-data.js            # download history (≈500 MB, a few minutes)
 node bin/backtest.js ETH BTC      # new rules
 node bin/backtest.js ETH BTC --legacy   # old rules, same data
-npm test                          # 39 tests (+ npm run test:py for the Lighter bridge)
+npm test                          # 47 tests (+ npm run test:py for the Lighter bridge)
 
 cp config/engine.example.json config/engine.json
 node bin/engine.js                # paper trading + dashboard at http://localhost:8787
 ```
 
 The dashboard also works as a static page (GitHub Pages): open `index.html`.
+
+## Prop-firm challenges (Hypernova, Propr)
+
+Strategies built to *pass* evaluation accounts, tested by replaying every challenge's rules on 5-minute data, with attempts starting every 2 days from 2022:
+
+- **Manual bracket:** one trade a day at most, with a stop and a take-profit. It reaches the best pass rate possible without an edge, and beats the firms' posted pass rates within about a month.
+- **Patient bot:** OI momentum in prop mode. It passes 90%+ of attempts on the 6–8% drawdown accounts within 12–24 months.
+
+```bash
+node bin/prop-plan.js --challenge hypernova-standard --start 10000 --equity 10000      # today's instruction
+node bin/momentum.js --prop hypernova-standard --start-balance 10000 --risk 0.0015      # bot, paper
+```
+
+Results, rules and caveats: [`docs/PROP_CHALLENGES.md`](docs/PROP_CHALLENGES.md).
 
 ## OI-backed momentum (short-term)
 
@@ -96,6 +112,7 @@ Details, caveats and Lighter setup: [`docs/FARMING.md`](docs/FARMING.md). Venue 
 
 ## Read next
 
+- [`docs/PROP_CHALLENGES.md`](docs/PROP_CHALLENGES.md) — passing prop-firm challenges: pass rates by account and horizon, manual plan, bot mode.
 - [`docs/OI_MOMENTUM.md`](docs/OI_MOMENTUM.md) — the short-term OI-backed momentum strategy: research, rules, running it.
 - [`docs/CARRY_TREND.md`](docs/CARRY_TREND.md) — the carry + trend book: research, rules, running it.
 - [`docs/STRATEGY.md`](docs/STRATEGY.md) — every pairs rule (entry, sizing, when to add, when to hedge, when to cut) and why.

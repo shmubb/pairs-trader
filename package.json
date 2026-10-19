@@ -19,7 +19,8 @@
     "farm-plan": "node bin/farm-plan.js",
     "portfolio": "node bin/portfolio.js",
     "strategies": "node bin/strategies.js",
-    "momentum": "node bin/momentum.js"
+    "momentum": "node bin/momentum.js",
+    "prop-plan": "node bin/prop-plan.js"
   },
   "optionalDependencies": {
     "@nktkas/hyperliquid": "0.33.3",
