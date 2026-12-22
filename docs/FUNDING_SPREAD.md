@@ -38,6 +38,20 @@ Return on cash, Hyperliquid + Lighter, all assets, cash split evenly between the
 
 These use all assets, including the ones the rules were chosen on. On unseen assets alone, expect about 60% of that.
 
+## Longer history: Hyperliquid vs Binance, July 2023 to November 2026
+
+Same signal, 14 large crypto perps, 5 slots, Hyperliquid and Binance only. Totals per $1 of leg notional, after costs:
+
+| 2023 (Jul to Dec) | 2024 | 2025 | 2026 (to Nov) |
+|---|---|---|---|
+| 11.4% | 15.6% | 4.0% | 2.4% |
+
+- Positive every year, but **shrinking**: the average funding gap between the two venues fell from 12.6% a year in 2024 to 2.6% in 2026.
+- The October 2025 crash cost 0.17% on its worst day. Hyperliquid's price in this test is inferred from its published premium,
+  which understates price risk, so the drawdowns are too small and no Sharpe ratio is quoted.
+- Real 4-hour closes since September 2024 never differ by more than 0.8% between the venues on these coins, crash included.
+- The coins are today's large ones, so failed coins are missing.
+
 ## Running it
 
 ```bash
@@ -51,7 +65,8 @@ and applies the 6% entry hurdle with the cost those books charge. State is kept 
 
 ## Known limits
 
-- Six months of data, with no market-wide crash in it.
+- The main results cover six months without a market-wide crash. The longer test covers only large coins on two venues.
+- The edge has been shrinking since 2024. If the scanner shows few trades for weeks, it may be gone.
 - Hourly closes: a liquidation or a price gap inside the hour is not simulated.
 - Auto-deleveraging can close the winning leg in a crash and leave the other leg exposed.
 - A zero-fee Lighter standard account and Hyperliquid's base fee tier are assumed. Lighter blocks some countries.
@@ -62,8 +77,8 @@ and applies the 6% entry hurdle with the cost those books charge. State is kept 
 
 | Idea | Result |
 |---|---|
-| Market making, four venue combinations | About −1 to −2 bp per $ traded (half an hour of live books, one evening) |
-| Fast spread trading between venues | −4 to −5 bp a trade with realistic delays (same sample) |
+| Market making, four venue combinations | About −1 to −4 bp per $ traded (two hours of live books, one evening) |
+| Fast spread trading between venues | About −4 bp a trade with realistic delays (same sample, 841 to 10,801 trades per setting) |
 | Hourly reversal across stocks | About zero when priced on a second venue; the apparent profit was bid-ask bounce |
 | Pairs of related stocks | About zero once a stock-split artefact is removed |
 | Short a 3x bull ETF and its 3x bear twin | −5% annualised over 27 days |
