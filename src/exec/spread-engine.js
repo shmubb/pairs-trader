@@ -7,7 +7,7 @@
 
 import { mkdir, readFile, writeFile, appendFile, rename } from "node:fs/promises";
 import { join } from "node:path";
-import { decideSpreads, fundingSignal, classifyMove, sideCostBps, walkBook, SPREAD_DEFAULTS } from "../core/funding-spread.js";
+import { decideSpreads, fundingSignal, classifyMove, walkBook, SPREAD_DEFAULTS } from "../core/funding-spread.js";
 import { matchMarkets } from "../data/funding-venues.js";
 
 const H = 3600_000, DAY = 24 * H;
@@ -17,7 +17,6 @@ export const ENGINE_DEFAULTS = {
   capital: 10_000,       // $ across both venues
   leverage: 3,           // per venue: notional on a venue ≤ leverage × capital there
   minDayUsd: 500_000,    // skip markets trading less than this per day on either venue
-  maxCostMultiple: 3,    // skip an entry whose real book cost exceeds this × the cost model
   marginAlert: 0.5,      // move collateral when a venue's equity falls below this share of its start
   strategy: SPREAD_DEFAULTS,
 };
@@ -133,9 +132,10 @@ export class SpreadEngine {
   async open(e, uni) {
     const usd = (this.total() / 2) * this.cfg.leverage / this.cfg.strategy.slots;
     const q = await this.quoteLegs(e.asset, e.long, e.short, usd, usd);
-    const model = sideCostBps(e.long, e.asset) + sideCostBps(e.short, e.asset);
-    if (!q || q.slipBps + q.feeBps > model * this.cfg.maxCostMultiple) {
-      this.log(`${e.asset}: skipped, ${q ? `entry would cost ${(q.slipBps + q.feeBps).toFixed(1)}bp (model ${model.toFixed(1)})` : "book too thin"}`);
+    // Same hurdle as the ranking, but with the cost the live books actually charge for this size.
+    const bps = q && q.slipBps + q.feeBps, net = q && e.gap - (bps / 1e4) * (365 / this.cfg.strategy.holdCostDays);
+    if (!q || net <= this.cfg.strategy.enter) {
+      this.log(`${e.asset}: skipped, ${q ? `entry costs ${bps.toFixed(1)}bp, leaving ${(net * 100).toFixed(1)}%/yr` : "book too thin"}`);
       return false;
     }
     const now = this.now();

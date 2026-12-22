@@ -80,3 +80,11 @@ test("engine: a stock split that lands an hour apart on the two venues costs not
   assert.ok(Math.abs(e.state.stats.price) < 1e-6, `price P&L ${e.state.stats.price}`);
   assert.ok(e.total() > before - 1 && Math.abs(e.state.held[0].qtyLong - 800) < 1e-6);
 });
+
+test("engine: refuses an entry whose real book cost eats the gap", async () => {
+  const { w, e } = await make();
+  const book = e.venues.lighter.book;
+  e.venues.lighter.book = async (a) => { const b = await book(a); return { ...b, bids: [[w.px.lighter * 0.95, 1e6]] }; };
+  await e.tick();
+  assert.equal(e.state.held.length, 0); assert.equal(e.state.stats.fees, 0);
+});

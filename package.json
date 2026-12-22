@@ -20,7 +20,8 @@
     "portfolio": "node bin/portfolio.js",
     "strategies": "node bin/strategies.js",
     "momentum": "node bin/momentum.js",
-    "prop-plan": "node bin/prop-plan.js"
+    "prop-plan": "node bin/prop-plan.js",
+    "funding-spread": "node bin/funding-spread.js"
   },
   "optionalDependencies": {
     "@nktkas/hyperliquid": "0.33.3",

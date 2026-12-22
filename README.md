@@ -4,6 +4,7 @@ Crypto perp trading for Hyperliquid: research toolkits, backtesters, a live
 dashboard and paper/live execution engines that run the **same** signal and risk
 code as the backtests. Three strategies live here:
 
+- **funding spread:** delta neutral across Hyperliquid and Lighter, paper trading, see [`docs/FUNDING_SPREAD.md`](docs/FUNDING_SPREAD.md);
 - **prop-challenge passing:** a manual daily bracket plan and a patient bot mode, tested on Hypernova and Propr rules;
 - **OI-backed momentum:** short-term, trades held for hours;
 - **carry + trend book:** daily rebalance, trades held for weeks;

@@ -71,9 +71,10 @@ export class LighterVenue {
     const out = {};
     for (const a of assets) {
       const m = bySym[lighterSymbol(a)];
-      if (!m || !(+m.last_trade_price > 0)) continue;
+      const px = m && (+m.mark_price || +m.last_trade_price); // last trade goes stale in thin markets
+      if (!(px > 0)) continue;
       this.ids[a] = m.market_id;
-      out[a] = { px: +m.last_trade_price, dayUsd: +m.daily_quote_token_volume };
+      out[a] = { px, dayUsd: +m.daily_quote_token_volume };
     }
     return out;
   }
